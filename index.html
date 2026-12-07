@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapa da Consulta</title>
+<style>
+:root { color-scheme: light; --ink:#182c2a; --muted:#455e58; --line:#c9d8d1; --paper:#fff; --green:#175740; }
+* { box-sizing:border-box }
+body { margin:0; background:#eff5f1; color:var(--ink); font:1rem/1.55 system-ui,sans-serif }
+main { max-width:78rem; margin:auto; padding:clamp(1rem,4vw,3rem) }
+header { padding-block:clamp(1rem,3vw,2rem); max-width:54rem }
+h1 { font-size:clamp(2.25rem,6vw,4.15rem); letter-spacing:-.055em; line-height:1.05; margin:0 }
+h2 { margin:0 0 .85rem; font-size:1.4rem; line-height:1.3; letter-spacing:-.025em }
+p { margin:.5rem 0 1rem }
+header p,.help,details,footer { color:var(--muted) }
+.workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.08fr); gap:1.25rem; align-items:start }
+.panel { min-width:0; padding:clamp(1rem,2.8vw,1.75rem); background:var(--paper); border:1px solid var(--line); border-radius:1rem }
+label { display:block; font-weight:650; margin:.7rem 0 .3rem }
+textarea,input,select,button { font:inherit }
+textarea,input,select { color:var(--ink); background:#fff; padding:.55rem .7rem; border:1px solid #718980; border-radius:.5rem; max-width:100% }
+textarea { width:100%; min-height:4rem; resize:vertical }
+select { width:100% }
+.actions { display:flex; flex-wrap:wrap; gap:.65rem; margin-top:.9rem }
+button { background:var(--green); color:white; border:1px solid transparent; border-radius:.55rem; padding:.65rem .9rem; cursor:pointer; min-height:44px }
+button[type=button] { background:#e5f1e9; color:#183b2d }
+button:disabled { opacity:.65; cursor:wait }
+fieldset { min-width:0; margin:1rem 0; padding:.8rem 1rem; border:1px solid var(--line); border-radius:.75rem }
+fieldset label> :is(input,textarea) { display:block; margin-top:.25rem }
+fieldset p { font-size:.92rem; overflow-wrap:anywhere }
+fieldset p[id^=nota-evento] { background:#fff4dc; padding:.5rem .65rem; border-radius:.4rem }
+legend { font-weight:700; padding-inline:.35rem }
+details { margin-top:.6rem; overflow-wrap:anywhere }
+summary { cursor:pointer }
+#status:empty,#status-copia:empty { margin:0 }
+#resumo { background:#f3f8f4 }
+:focus-visible { outline:3px solid #805300; outline-offset:3px }
+footer { margin-top:2rem }
+@media(max-width:760px) { .workspace { grid-template-columns:minmax(0,1fr) } }
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Mapa da Consulta</h1>
+<p>Organize o que você quer contar na consulta. Nesta demonstração, use relatos fictícios.</p>
+</header>
+<div class="workspace">
+<form id="entrada" class="panel" aria-labelledby="titulo-entrada">
+  <h2 id="titulo-entrada">Escreva seu relato</h2>
+  <label for="modo">Formato</label>
+  <select id="modo">
+    <option value="livre">Texto corrido (experimental)</option>
+    <option value="linhas">Um acontecimento por linha</option>
+  </select>
+  <div id="referencia">
+    <label for="data-referencia">Data de referência para expressões como “ontem”</label>
+    <input id="data-referencia" type="date">
+  </div>
+  <p id="ajuda" class="help">Escreva um acontecimento por linha. Se souber a data, comece com AAAA-MM-DD seguido de dois-pontos.</p>
+  <label for="relato">Seu relato</label>
+  <textarea id="relato" rows="6" maxlength="10000" aria-describedby="ajuda" required></textarea>
+  <div class="actions">
+    <button type="submit">Organizar relato</button>
+    <button id="exemplo" type="button">Usar exemplo fictício</button>
+  </div>
+  <p id="status" role="status"></p>
+</form>
+<section id="revisao" class="panel" aria-labelledby="titulo-revisao" hidden>
+  <h2 id="titulo-revisao" tabindex="-1">Revise sua linha do tempo</h2>
+  <div id="eventos"></div>
+  <label for="resumo">Resumo atualizado</label>
+  <textarea id="resumo" rows="6" readonly></textarea>
+  <button id="copiar" type="button">Copiar resumo</button>
+  <p id="status-copia" role="status"></p>
+</section>
+</div>
+<footer>Desenvolvido por Rafael Ricardo Mayer</footer>
+</main>
+<script>
+const entrada = document.querySelector('#entrada');
+const relato = document.querySelector('#relato');
+const status = document.querySelector('#status');
+const revisao = document.querySelector('#revisao');
+const eventos = document.querySelector('#eventos');
+const resumo = document.querySelector('#resumo');
+const statusCopia = document.querySelector('#status-copia');
+const modo = document.querySelector('#modo');
+const referencia = document.querySelector('#data-referencia');
+let campos = [];
+
+function atualizarModo() {
+  const livre = modo.value === 'livre';
+  document.querySelector('#referencia').hidden = !livre;
+  document.querySelector('#ajuda').textContent = livre
+    ? 'Escreva como contaria o que aconteceu. Revise todas as sugestões antes de copiar.'
+    : 'Escreva um acontecimento por linha. Se souber a data, comece com AAAA-MM-DD seguido de dois-pontos.';
+}
+modo.addEventListener('change', atualizarModo);
+atualizarModo();
+
+function atualizarResumo() {
+  statusCopia.textContent = '';
+  resumo.value = [...campos]
+    .filter(({texto}) => texto.value.trim())
+    .sort((a, b) => (a.data.value || '~').localeCompare(b.data.value || '~'))
+    .map(({data, texto}) => {
+      const dia = data.value ? data.value.split('-').reverse().join('/') : 'Data em aberto';
+      return dia + ' — ' + texto.value.trim();
+    }).join('\n');
+}
+
+document.querySelector('#exemplo').addEventListener('click', () => {
+  if (modo.value === 'livre') {
+    referencia.value = '2026-12-03';
+    relato.value = 'Hoje fiquei sem apetite, mas na segunda passada senti enjoo depois do almoço. Acho que foi de manhã que comecei a tossir.';
+    relato.focus();
+    return;
+  }
+  relato.value = '2026-11-25: Depois de levantar, senti tontura e precisei sentar.\n2026-11-23: Mudei o horário do remédio.\nAcho que foi naquela semana: dormi mal duas noites.';
+  relato.focus();
+});
+
+entrada.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const botao = entrada.querySelector('button[type=submit]');
+  botao.disabled = true;
+  try {
+    const livre = modo.value === 'livre';
+    const rota = livre ? '/v1/extrair-eventos' : '/v1/linha-do-tempo';
+    const dados = {relato: relato.value};
+    if (livre) dados.data_referencia = referencia.value || null;
+    const resposta = await fetch(rota, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(dados)
+    });
+    if (!resposta.ok) {
+      status.textContent = resposta.status === 422
+        ? 'Preencha o relato com pelo menos um acontecimento.' : 'O relato não pôde ser organizado.';
+      return;
+    }
+    const itens = await resposta.json();
+    eventos.replaceChildren();
+    if (!itens.length) {
+      campos = [];
+      atualizarResumo();
+      revisao.hidden = true;
+      status.textContent = 'Nenhum acontecimento foi sugerido. Tente ajustar o relato ou usar o formato por linha.';
+      return;
+    }
+    campos = itens.map((item, indice) => {
+      const grupo = document.createElement('fieldset');
+      grupo.innerHTML = '<legend></legend><label>Data <input type="date"></label>' +
+        '<label>Acontecimento <textarea rows="2"></textarea></label>' +
+        '<details><summary>Ver trecho original</summary><p></p></details>';
+      grupo.querySelector('legend').textContent = 'Acontecimento ' + (indice + 1);
+      const data = grupo.querySelector('input');
+      const texto = grupo.querySelector('textarea');
+      data.value = item.data || '';
+      texto.value = livre ? item.trecho_original : item.texto;
+      if (livre && (item.revisar || item.periodo)) {
+        const nota = document.createElement('p');
+        nota.textContent = [item.revisar ? 'Confira a data deste acontecimento.' : '',
+          item.periodo ? 'Período sugerido: ' + item.periodo : ''].filter(Boolean).join(' ');
+        grupo.append(nota);
+        nota.id = 'nota-evento-' + indice;
+        data.setAttribute('aria-describedby', nota.id);
+      }
+      grupo.querySelector('details p').textContent = livre ? item.trecho_original : item.original;
+      eventos.append(grupo);
+      return {data, texto};
+    });
+    atualizarResumo();
+    status.textContent = '';
+    revisao.hidden = false;
+    document.querySelector('#titulo-revisao').focus();
+  } catch {
+    status.textContent = 'A conexão com a API falhou. Tente novamente.';
+  } finally {
+    botao.disabled = false;
+  }
+});
+
+eventos.addEventListener('input', atualizarResumo);
+document.querySelector('#copiar').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(resumo.value);
+    statusCopia.textContent = 'Resumo copiado.';
+  } catch {
+    resumo.focus();
+    resumo.select();
+    statusCopia.textContent = 'O resumo foi selecionado para você copiar.';
+  }
+});
+</script>
+</body>
+</html>

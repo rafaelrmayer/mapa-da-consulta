@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from extracao import Sugestao, extrair
 
-app = FastAPI(title="Mapa da Consulta", version="0.2.1")
+app = FastAPI(title="Mapa da Consulta", version="0.2.2")
 dated_line = re.compile(r"^(\d{4}-\d{2}-\d{2})\s*[:–—-]\s*(.+)$")
 
 

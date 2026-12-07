@@ -1,4 +1,4 @@
-# Mapa da Consulta · V0.2.1 experimental
+# Mapa da Consulta · V0.2.2 experimental
 
 Demonstração local para organizar relatos fictícios em uma linha do tempo editável.
 
@@ -19,7 +19,9 @@ Consulte [ROTEIRO.md](ROTEIRO.md) para o escopo e as próximas etapas.
 
 Selecione **Texto corrido (experimental)**. Informe a data de referência
 para resolver expressões como “ontem”. Na tela de revisão, confira cada
-trecho original, ajuste datas e textos e copie o resumo.
+trecho original, ajuste datas e textos e copie o resumo. Use os controles
+para adicionar, remover ou dividir acontecimentos. Ao dividir, os dois itens
+mantêm acesso ao trecho original para conferência.
 
 A rota `POST /v1/extrair-eventos` recebe `relato` e `data_referencia`
 (AAAA-MM-DD ou nulo). Ela devolve sugestões em ordem de menção.

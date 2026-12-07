@@ -69,6 +69,8 @@ footer { margin-top:2rem }
 <section id="revisao" class="panel" aria-labelledby="titulo-revisao" hidden>
   <h2 id="titulo-revisao" tabindex="-1">Revise sua linha do tempo</h2>
   <div id="eventos"></div>
+  <button id="adicionar-evento" type="button">Adicionar acontecimento</button>
+  <p id="status-revisao" role="status"></p>
   <label for="resumo">Resumo atualizado</label>
   <textarea id="resumo" rows="6" readonly></textarea>
   <button id="copiar" type="button">Copiar resumo</button>
@@ -77,6 +79,27 @@ footer { margin-top:2rem }
 </div>
 <footer>Desenvolvido por Rafael Ricardo Mayer</footer>
 </main>
+<template id="modelo-evento">
+  <fieldset>
+    <legend></legend>
+    <label>Data <input type="date"></label>
+    <label>Acontecimento <textarea rows="2"></textarea></label>
+    <details><summary>Ver trecho original</summary><p></p></details>
+    <div class="actions">
+      <button type="button" data-dividir aria-expanded="false">Dividir</button>
+      <button type="button" data-remover>Remover</button>
+    </div>
+    <form data-partes hidden>
+      <p>Você pode revisar a data de cada acontecimento depois de dividir.</p>
+      <label>Primeiro acontecimento <textarea rows="2" required></textarea></label>
+      <label>Segundo acontecimento <textarea rows="2" required></textarea></label>
+      <div class="actions">
+        <button type="submit">Confirmar divisão</button>
+        <button type="button" data-cancelar>Cancelar divisão</button>
+      </div>
+    </form>
+  </fieldset>
+</template>
 <script>
 const entrada = document.querySelector('#entrada');
 const relato = document.querySelector('#relato');
@@ -87,7 +110,12 @@ const resumo = document.querySelector('#resumo');
 const statusCopia = document.querySelector('#status-copia');
 const modo = document.querySelector('#modo');
 const referencia = document.querySelector('#data-referencia');
+const modeloEvento = document.querySelector('#modelo-evento');
+const adicionarEvento = document.querySelector('#adicionar-evento');
+const statusRevisao = document.querySelector('#status-revisao');
+const copiar = document.querySelector('#copiar');
 let campos = [];
+let idEvento = 0;
 
 function atualizarModo() {
   const livre = modo.value === 'livre';
@@ -103,11 +131,13 @@ function atualizarResumo() {
   statusCopia.textContent = '';
   resumo.value = [...campos]
     .filter(({texto}) => texto.value.trim())
-    .sort((a, b) => (a.data.value || '~').localeCompare(b.data.value || '~'))
+    .sort((a, b) => Number(!a.data.value) - Number(!b.data.value) ||
+      a.data.value.localeCompare(b.data.value))
     .map(({data, texto}) => {
       const dia = data.value ? data.value.split('-').reverse().join('/') : 'Data em aberto';
       return dia + ' — ' + texto.value.trim();
     }).join('\n');
+  copiar.disabled = !resumo.value;
 }
 
 document.querySelector('#exemplo').addEventListener('click', () => {
@@ -142,35 +172,18 @@ entrada.addEventListener('submit', async (event) => {
     }
     const itens = await resposta.json();
     eventos.replaceChildren();
-    if (!itens.length) {
-      campos = [];
-      atualizarResumo();
-      revisao.hidden = true;
-      status.textContent = 'Nenhum acontecimento foi sugerido. Tente ajustar o relato ou usar o formato por linha.';
-      return;
-    }
-    campos = itens.map((item, indice) => {
-      const grupo = document.createElement('fieldset');
-      grupo.innerHTML = '<legend></legend><label>Data <input type="date"></label>' +
-        '<label>Acontecimento <textarea rows="2"></textarea></label>' +
-        '<details><summary>Ver trecho original</summary><p></p></details>';
-      grupo.querySelector('legend').textContent = 'Acontecimento ' + (indice + 1);
-      const data = grupo.querySelector('input');
-      const texto = grupo.querySelector('textarea');
-      data.value = item.data || '';
-      texto.value = livre ? item.trecho_original : item.texto;
-      if (livre && (item.revisar || item.periodo)) {
-        const nota = document.createElement('p');
-        nota.textContent = [item.revisar ? 'Confira a data deste acontecimento.' : '',
-          item.periodo ? 'Período sugerido: ' + item.periodo : ''].filter(Boolean).join(' ');
-        grupo.append(nota);
-        nota.id = 'nota-evento-' + indice;
-        data.setAttribute('aria-describedby', nota.id);
-      }
-      grupo.querySelector('details p').textContent = livre ? item.trecho_original : item.original;
-      eventos.append(grupo);
-      return {data, texto};
-    });
+    campos = itens.map(item => criarCampo({
+      data: item.data,
+      texto: livre ? item.trecho_original : item.texto,
+      original: livre ? item.trecho_original : item.original,
+      nota: livre ? [
+        item.revisar ? 'Confira a data deste acontecimento.' : '',
+        item.periodo ? 'Período sugerido: ' + item.periodo : ''
+      ].filter(Boolean).join(' ') : ''
+    }));
+    eventos.append(...campos.map(campo => campo.grupo));
+    atualizarNumeracao();
+    statusRevisao.textContent = itens.length ? '' : 'Nenhum acontecimento foi sugerido. Você pode adicionar um manualmente.';
     atualizarResumo();
     status.textContent = '';
     revisao.hidden = false;
@@ -182,8 +195,94 @@ entrada.addEventListener('submit', async (event) => {
   }
 });
 
-eventos.addEventListener('input', atualizarResumo);
-document.querySelector('#copiar').addEventListener('click', async () => {
+function atualizarNumeracao() {
+  campos.forEach(({grupo}, indice) => {
+    const nome = 'Acontecimento ' + (indice + 1);
+    grupo.querySelector('legend').textContent = nome;
+    grupo.querySelector('[data-dividir]').setAttribute('aria-label', 'Dividir ' + nome.toLowerCase());
+    grupo.querySelector('[data-remover]').setAttribute('aria-label', 'Remover ' + nome.toLowerCase());
+  });
+}
+
+function criarCampo(dados = {}) {
+  const grupo = modeloEvento.content.firstElementChild.cloneNode(true);
+  const data = grupo.querySelector('input');
+  const texto = grupo.querySelector('textarea');
+  const detalhes = grupo.querySelector('details');
+  const dividir = grupo.querySelector('[data-dividir]');
+  const partes = grupo.querySelector('[data-partes]');
+  const [primeiro, segundo] = partes.querySelectorAll('textarea');
+  const campo = {grupo, data, texto};
+  data.value = dados.data || '';
+  texto.value = dados.texto || '';
+  detalhes.hidden = !dados.original;
+  detalhes.querySelector('p').textContent = dados.original || '';
+  if (dados.nota) {
+    const nota = document.createElement('p');
+    nota.id = 'nota-evento-' + (++idEvento);
+    nota.textContent = dados.nota;
+    grupo.insertBefore(nota, detalhes);
+    data.setAttribute('aria-describedby', nota.id);
+  }
+  data.addEventListener('input', atualizarResumo);
+  texto.addEventListener('input', atualizarResumo);
+
+  function mostrarDivisao(aberta) {
+    partes.hidden = !aberta;
+    dividir.setAttribute('aria-expanded', String(aberta));
+    (aberta ? primeiro : dividir).focus();
+  }
+
+  dividir.addEventListener('click', () => {
+    if (!partes.hidden) { mostrarDivisao(false); return; }
+    primeiro.value = texto.value;
+    segundo.value = '';
+    primeiro.setCustomValidity('');
+    segundo.setCustomValidity('');
+    mostrarDivisao(true);
+  });
+  partes.querySelector('[data-cancelar]').addEventListener('click', () => mostrarDivisao(false));
+  partes.addEventListener('input', event => event.target.setCustomValidity(''));
+  partes.addEventListener('submit', event => {
+    event.preventDefault();
+    const vazio = [primeiro, segundo].find(input => !input.value.trim());
+    if (vazio) {
+      vazio.setCustomValidity('Escreva o acontecimento antes de confirmar.');
+      vazio.reportValidity();
+      return;
+    }
+    const dadosComuns = {data: data.value, original: dados.original, nota: dados.nota};
+    const a = criarCampo({...dadosComuns,texto:primeiro.value.trim()});
+    const b = criarCampo({...dadosComuns,texto:segundo.value.trim()});
+    campos.splice(campos.indexOf(campo), 1, a, b);
+    grupo.replaceWith(a.grupo, b.grupo);
+    atualizarNumeracao();
+    atualizarResumo();
+    statusRevisao.textContent = 'Acontecimento dividido. Confira a data de cada item.';
+    a.texto.focus();
+  });
+  grupo.querySelector('[data-remover]').addEventListener('click', () => {
+    const indice = campos.indexOf(campo);
+    campos.splice(indice, 1);
+    grupo.remove();
+    atualizarNumeracao();
+    atualizarResumo();
+    statusRevisao.textContent = 'Acontecimento removido do resumo.';
+    (campos[indice]?.texto ?? campos[indice-1]?.texto ?? adicionarEvento).focus();
+  });
+  return campo;
+}
+
+adicionarEvento.addEventListener('click', () => {
+  const campo = criarCampo();
+  campos.push(campo);
+  eventos.append(campo.grupo);
+  atualizarNumeracao();
+  atualizarResumo();
+  statusRevisao.textContent = 'Acontecimento adicionado. Escreva o que aconteceu.';
+  campo.texto.focus();
+});
+copiar.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(resumo.value);
     statusCopia.textContent = 'Resumo copiado.';
